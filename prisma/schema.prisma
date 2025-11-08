@@ -1,0 +1,207 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Guild {
+  id                    String                 @id
+  name                  String?
+  iconUrl               String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  members               GuildMember[]
+  channels              GuildChannel[]
+  dailyStats            DailyGuildStat[]
+  memberDailyActivity   MemberDailyActivity[]
+  channelDailyActivity  ChannelDailyActivity[]
+  commandStats          CommandStat[]
+  messageLogs           MessageLog[]
+  voiceSessions         VoiceSession[]
+  memberEvents          MemberEvent[]
+}
+
+model GuildMember {
+  guildId           String
+  userId            String
+  username          String?
+  discriminator     String?
+  displayName       String?
+  avatarUrl         String?
+  isBot             Boolean   @default(false)
+  joinedAt          DateTime?
+  leftAt            DateTime?
+  totalMessages     Int       @default(0)
+  totalVoiceMinutes Int       @default(0)
+  lastSeenAt        DateTime?
+  guild             Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  dailyActivity     MemberDailyActivity[]
+  messageLogs       MessageLog[]
+  voiceSessions     VoiceSession[]
+
+  @@id([guildId, userId])
+  @@index([guildId, lastSeenAt], map: "idx_member_last_seen")
+  @@index([guildId, totalMessages], map: "idx_member_message_count")
+}
+
+model GuildChannel {
+  guildId    String
+  channelId  String
+  name       String?
+  type       ChannelType
+  isThread   Boolean   @default(false)
+  createdAt  DateTime?
+  archivedAt DateTime?
+  guild      Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  dailyStats ChannelDailyActivity[]
+  messageLogs MessageLog[]
+  voiceSessions VoiceSession[]
+
+  @@id([guildId, channelId])
+  @@unique([channelId], map: "uq_channel_id")
+  @@index([guildId, type], map: "idx_channel_type")
+  @@index([guildId, isThread], map: "idx_channel_thread")
+}
+
+model MessageLog {
+  id         String   @id
+  guildId    String
+  channelId  String
+  userId     String
+  content    String?
+  wordCount  Int      @default(0)
+  attachments Int     @default(0)
+  mentions   Int      @default(0)
+  sentAt     DateTime @default(now())
+  editedAt   DateTime?
+  deletedAt  DateTime?
+  guild      Guild         @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  channel    GuildChannel  @relation(fields: [guildId, channelId], references: [guildId, channelId], onDelete: Cascade)
+  author     GuildMember   @relation(fields: [guildId, userId], references: [guildId, userId], onDelete: Cascade)
+
+  @@index([guildId, sentAt], map: "idx_message_sent_at")
+  @@index([guildId, userId, sentAt], map: "idx_message_author_time")
+  @@index([guildId, channelId, sentAt], map: "idx_message_channel_time")
+}
+
+model DailyGuildStat {
+  id              Int      @id @default(autoincrement())
+  guildId         String
+  date            DateTime
+  messageCount    Int      @default(0)
+  activeMembers   Int      @default(0)
+  newMembers      Int      @default(0)
+  departedMembers Int      @default(0)
+  voiceMinutes    Int      @default(0)
+  commandCount    Int      @default(0)
+  reactionCount   Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  guild           Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, date], map: "uq_daily_guild_date")
+  @@index([date], map: "idx_daily_date")
+}
+
+model MemberDailyActivity {
+  id               Int      @id @default(autoincrement())
+  guildId          String
+  userId           String
+  date             DateTime
+  messageCount     Int      @default(0)
+  commandCount     Int      @default(0)
+  voiceMinutes     Int      @default(0)
+  reactionsGiven   Int      @default(0)
+  reactionsReceived Int     @default(0)
+  mentionCount     Int      @default(0)
+  guild            Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  member           GuildMember  @relation(fields: [guildId, userId], references: [guildId, userId], onDelete: Cascade)
+
+  @@unique([guildId, userId, date], map: "uq_member_daily")
+  @@index([guildId, date], map: "idx_member_daily_guild_date")
+  @@index([guildId, messageCount], map: "idx_member_daily_messages")
+}
+
+model ChannelDailyActivity {
+  id            Int      @id @default(autoincrement())
+  guildId       String
+  channelId     String
+  date          DateTime
+  messageCount  Int      @default(0)
+  activeMembers Int      @default(0)
+  reactionCount Int      @default(0)
+  commandCount  Int      @default(0)
+  guild         Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  channel       GuildChannel @relation(fields: [guildId, channelId], references: [guildId, channelId], onDelete: Cascade)
+
+  @@unique([guildId, channelId, date], map: "uq_channel_daily")
+  @@index([guildId, date], map: "idx_channel_daily_guild_date")
+}
+
+model CommandStat {
+  id          Int      @id @default(autoincrement())
+  guildId     String
+  commandName String
+  uses        Int      @default(0)
+  lastUsedAt  DateTime @default(now())
+  userId      String?
+  guild       Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, commandName], map: "idx_command_guild_name")
+  @@index([guildId, userId], map: "idx_command_user")
+}
+
+model VoiceSession {
+  id              Int      @id @default(autoincrement())
+  guildId         String
+  userId          String
+  channelId       String?
+  startedAt       DateTime
+  endedAt         DateTime?
+  durationSeconds Int      @default(0)
+  guild           Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  member          GuildMember  @relation(fields: [guildId, userId], references: [guildId, userId], onDelete: Cascade)
+  channel         GuildChannel? @relation(fields: [channelId], references: [channelId], onDelete: SetNull)
+
+  @@index([guildId, userId, startedAt], map: "idx_voice_member_time")
+}
+
+model MemberEvent {
+  id         Int             @id @default(autoincrement())
+  guildId    String
+  userId     String
+  type       MemberEventType
+  occurredAt DateTime        @default(now())
+  metadata   Json?
+  guild      Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, occurredAt], map: "idx_member_event_time")
+  @@index([guildId, type], map: "idx_member_event_type")
+}
+
+enum MemberEventType {
+  JOIN
+  LEAVE
+  KICK
+  BAN
+  UNBAN
+}
+
+enum ChannelType {
+  TEXT
+  VOICE
+  THREAD
+  CATEGORY
+  STAGE
+  FORUM
+  UNKNOWN
+}
